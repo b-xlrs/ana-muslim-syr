@@ -145,6 +145,10 @@ jobs:
 
       - name: Build signed release APK and AAB
         working-directory: app/android
+        env:
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
 
       - name: Verify signed APK and AAB outputs
