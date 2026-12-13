@@ -144,7 +144,7 @@ jobs:
           p.write_text(s)
           PY
 
-            - name: Add Google sign-in (Credential Manager) dependency
+      - name: Add Google sign-in (Credential Manager) dependency
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -157,7 +157,7 @@ jobs:
           p.write_text(s)
           PY
 
-- name: Build signed release APK and AAB
+      - name: Build signed release APK and AAB
         working-directory: app/android
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
