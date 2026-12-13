@@ -284,6 +284,21 @@ public class AnaMuslimMainActivity extends BridgeActivity {
             try { AdhanScheduler.cancel(AnaMuslimMainActivity.this); } catch (Exception ignored) { }
         }
 
+        /**
+         * Native "Sign in with Google": opens the system Google account sheet
+         * (Credential Manager) and returns the ID token to the website via
+         * window.__anaGoogleToken(). Google blocks OAuth inside a WebView,
+         * so the website's GIS button cannot work here on its own.
+         */
+        @JavascriptInterface
+        public void googleSignIn() {
+            try {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) return;
+                GoogleSignInHelper.signIn(AnaMuslimMainActivity.this, webView);
+            } catch (Exception ignored) { }
+        }
+
         @JavascriptInterface
         public void setScreenCaptureProtection(boolean protectedScreen) {
             runOnUiThread(() -> applyScreenCaptureProtection(protectedScreen));
