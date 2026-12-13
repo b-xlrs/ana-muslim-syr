@@ -1,0 +1,1 @@
+{"appId":"com.syr.anamuslim","appName":"أنا مسلم SYR","bundledWebRuntime":false,"plugins":{"LocalNotifications":{"iconColor":"#c9a227","smallIcon":"notification_icon"},"SplashScreen":{"backgroundColor":"#0b2e25","launchAutoHide":false,"launchShowDuration":0,"showSpinner":false}},"server":{"androidScheme":"https","url":"https://b-xlrs.github.io/-/#/more"},"webDir":"public"}
