@@ -1,0 +1,176 @@
+name: Build أنا مسلم SYR APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore release keystore from secret
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: repository secret ANDROID_KEYSTORE_BASE64 is not set." >&2
+            echo "Generate it from keystore/ana-muslim-release.keystore (see README) and add it in Settings > Secrets and variables > Actions." >&2
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > ../ana-muslim-release.keystore
+          test -s ../ana-muslim-release.keystore
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Create Capacitor Android project
+        run: npx cap add android
+
+      - name: Copy web icon and native sources
+        run: |
+          mkdir -p public android/app/src/main/res/drawable android/app/src/main/java/com/syr/anamuslim
+          cp resources/icon.png public/icon.png
+          cp resources/icon.png android/app/src/main/res/drawable/icon.png
+          cp resources/icon.png android/app/src/main/res/drawable/icon_round.png
+          cp resources/notification_icon.png android/app/src/main/res/drawable/notification_icon.png
+          cp android-patches/AnaMuslimMainActivity.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/AdhanScheduler.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/AdhanAlarmReceiver.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/AdhanService.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/BootReceiver.java android/app/src/main/java/com/syr/anamuslim/
+
+      - name: Register MainActivity, receivers, service and permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          s = re.sub(r'(android:name=").MainActivity("[^>]*>)', r'\1.AnaMuslimMainActivity\2', s, count=1)
+          if 'android:enableOnBackInvokedCallback' not in s:
+              s = re.sub(r'(<application\b)', r'\1 android:enableOnBackInvokedCallback="true"', s, count=1)
+          s = s.replace("@mipmap/ic_launcher", "@drawable/icon").replace("@mipmap/ic_launcher_round", "@drawable/icon")
+          for perm in [
+              'android.permission.SCHEDULE_EXACT_ALARM',
+              'android.permission.USE_EXACT_ALARM',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.RECEIVE_BOOT_COMPLETED',
+          ]:
+              tag = f'<uses-permission android:name="{perm}" />'
+              if perm not in s:
+                  s = s.replace('<application', tag + '\n    <application', 1)
+          extra = '''<receiver android:name=".AdhanAlarmReceiver" android:exported="false" />
+            <receiver android:name=".BootReceiver" android:exported="false">
+                <intent-filter>
+                    <action android:name="android.intent.action.BOOT_COMPLETED" />
+                </intent-filter>
+            </receiver>
+            <service android:name=".AdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+          '''
+          if 'AdhanAlarmReceiver' not in s:
+              s = s.replace('</application>', extra + '</application>')
+          p.write_text(s)
+          PY
+
+      - name: Configure signed release
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle')
+          s = p.read_text()
+          signing = "\n    signingConfigs {\n        release {\n            storeFile file(\"../../../ana-muslim-release.keystore\")\n            storePassword System.getenv(\"KEYSTORE_PASSWORD\")\n            keyAlias System.getenv(\"KEY_ALIAS\")\n            keyPassword System.getenv(\"KEY_PASSWORD\")\n        }\n    }\n"
+          if 'signingConfigs {' not in s:
+              s = s.replace('android {', 'android {' + signing, 1)
+          s = re.sub(r'(buildTypes\s*\{[\s\S]*?release\s*\{)', r'\1\n            signingConfig signingConfigs.release', s, count=1)
+          p.write_text(s)
+          PY
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Reapply Gradle signing after Capacitor sync
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle')
+          s = p.read_text()
+          signing = "\n    signingConfigs {\n        release {\n            storeFile file(\"../../../ana-muslim-release.keystore\")\n            storePassword System.getenv(\"KEYSTORE_PASSWORD\")\n            keyAlias System.getenv(\"KEY_ALIAS\")\n            keyPassword System.getenv(\"KEY_PASSWORD\")\n        }\n    }\n"
+          if 'signingConfigs {' not in s:
+              s = s.replace('android {', 'android {' + signing, 1)
+          if 'signingConfig signingConfigs.release' not in s:
+              s = re.sub(r'(buildTypes\s*\{[\s\S]*?release\s*\{)', r'\1\n            signingConfig signingConfigs.release', s, count=1)
+          p.write_text(s)
+          PY
+
+      - name: Build signed release APK and AAB
+        working-directory: app/android
+        run: ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Verify signed APK and AAB outputs
+        working-directory: app/android
+        run: |
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
+          echo "Signed APK and AAB were created successfully."
+
+      - name: Upload signed APK and AAB
+        id: upload_release_artifacts
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ana-muslim-syr-release-packages-${{ github.run_number }}
+          path: |
+            app/android/app/build/outputs/apk/release/app-release.apk
+            app/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Publish signed APK and AAB to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: anamuslim-v1.0.0-build-${{ github.run_number }}
+          name: أنا مسلم SYR v1.0.0 (build ${{ github.run_number }})
+          body: "APK وAAB موقّعان تم بناؤهما تلقائياً من commit ${{ github.sha }}."
+          files: |
+            app/android/app/build/outputs/apk/release/app-release.apk
+            app/android/app/build/outputs/bundle/release/app-release.aab
+          prerelease: false
+          generate_release_notes: true
