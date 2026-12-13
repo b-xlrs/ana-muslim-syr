@@ -67,6 +67,7 @@ jobs:
           cp android-patches/AdhanAlarmReceiver.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/AdhanService.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/BootReceiver.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/GoogleSignInHelper.java android/app/src/main/java/com/syr/anamuslim/
 
       - name: Register MainActivity, receivers, service and permissions
         run: |
@@ -143,7 +144,20 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Build signed release APK and AAB
+            - name: Add Google sign-in (Credential Manager) dependency
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle')
+          s = p.read_text()
+          deps = '    implementation "androidx.credentials:credentials:1.5.0"\n    implementation "androidx.credentials:credentials-play-services-auth:1.5.0"\n    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"\n'
+          if 'androidx.credentials' not in s:
+              s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps, s, count=1)
+          p.write_text(s)
+          PY
+
+- name: Build signed release APK and AAB
         working-directory: app/android
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -173,8 +187,8 @@ jobs:
       - name: Publish signed APK and AAB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anamuslim-v1.0.0-build-${{ github.run_number }}
-          name: أنا مسلم SYR v1.0.0 (build ${{ github.run_number }})
+          tag_name: anamuslim-v1.1.0-build-${{ github.run_number }}
+          name: أنا مسلم SYR v1.1.0 (build ${{ github.run_number }})
           body: "APK وAAB موقّعان تم بناؤهما تلقائياً من commit ${{ github.sha }}."
           files: |
             app/android/app/build/outputs/apk/release/app-release.apk
