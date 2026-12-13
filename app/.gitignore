@@ -1,0 +1,12 @@
+# Build outputs / generated platform code — never commit
+node_modules/
+android/
+dist/
+
+# Release signing material — NEVER commit. The keystore lives only in
+# keystore/ (local) and as the ANDROID_KEYSTORE_BASE64 GitHub secret.
+keystore/
+*.keystore
+*.jks
+*.aab
+*.apk
