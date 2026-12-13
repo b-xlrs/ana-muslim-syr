@@ -48,7 +48,7 @@ public class GoogleSignInHelper {
             CredentialManager cm = CredentialManager.create(activity);
             CancellationSignal signal = new CancellationSignal();
             Executor exec = activity.getMainExecutor();
-            cm.getCredential(activity, request, signal, exec,
+            cm.getCredentialAsync(request, activity, signal, exec,
                     new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                         @Override
                         public void onResult(GetCredentialResponse response) {
