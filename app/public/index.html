@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b2e25" />
+  <title>أنا مسلم SYR</title>
+  <style>
+    :root { color-scheme: dark; font-family: "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: #0b2e25; }
+    body { overflow: hidden; }
+    .splash { position: fixed; inset: 0; display: flex; justify-content: center; align-items: center; overflow: hidden; color: #fff; background: linear-gradient(160deg, #0b2e25 0%, #123f31 55%, #0b2e25 100%); transition: opacity .34s ease, visibility .34s ease; }
+    .splash.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .splash::before { content: ""; position: absolute; width: 80vw; height: 80vw; top: 8%; left: 50%; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle, rgba(201, 162, 39, .20), transparent 68%); filter: blur(18px); }
+    .content { position: relative; z-index: 1; width: min(86vw, 390px); padding: 28px 0 42px; text-align: center; animation: rise .7s cubic-bezier(.23,1,.32,1) both; }
+    .logo { display: block; width: 132px; height: 132px; margin: 0 auto 28px; object-fit: cover; border-radius: 29px; background: #0b2e25; box-shadow: 0 15px 36px rgba(0,0,0,.36), 0 0 0 7px rgba(255,255,255,.05); animation: float 3.2s ease-in-out infinite; }
+    .eyebrow { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 22px; border: 1px solid rgba(201, 162, 39, .35); border-radius: 22px; color: #e8c95a; background: rgba(20, 58, 44, .6); font-size: 14px; font-weight: 700; }
+    h1 { margin: 24px 0 9px; font-size: clamp(38px, 11vw, 54px); line-height: 1.1; font-weight: 900; }
+    h1 span { color: #c9a227; }
+    .description { margin: 0 auto 28px; color: rgba(232,238,234,.72); font-size: 15px; line-height: 1.8; }
+    .features { display: flex; justify-content: center; gap: 9px; margin-bottom: 34px; }
+    .feature { display: inline-flex; align-items: center; gap: 7px; padding: 12px 14px; border: 1px solid rgba(201, 162, 39, .18); border-radius: 22px; color: #e6efe9; background: rgba(16, 44, 34, .7); font-size: 12px; white-space: nowrap; }
+    .feature b { color: #c9a227; font-size: 16px; line-height: 1; }
+    .progress-row { display: flex; align-items: center; gap: 14px; direction: ltr; }
+    .progress { flex: 1; height: 9px; overflow: hidden; border: 1px solid rgba(201, 162, 39, .3); border-radius: 99px; background: #123528; box-shadow: inset 0 1px 3px rgba(0,0,0,.3); }
+    .progress span { display: block; width: 60%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #a8861d, #e8c95a); box-shadow: 0 0 16px rgba(201, 162, 39, .6); animation: progress 1.4s ease-out both; }
+    .percent { color: #e8c95a; font-size: 16px; font-weight: 800; direction: rtl; }
+    .status { margin-top: 17px; color: rgba(216, 231, 223, .7); font-size: 13px; }
+    .status i { display: inline-block; width: 16px; height: 16px; margin-inline-start: 6px; vertical-align: -3px; border-radius: 50%; background: #c9a227; box-shadow: 0 0 0 5px rgba(201,162,39,.12); animation: dot 1.5s ease-in-out infinite; }
+    @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+    @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+    @keyframes progress { from { width: 0; } to { width: 60%; } }
+    @keyframes dot { 0%,100% { opacity: .5; transform: scale(.86); } 50% { opacity: 1; transform: scale(1.08); } }
+    @media (max-width: 360px) { .content { width: 88vw; } .feature { padding: 10px 9px; font-size: 11px; } .features { gap: 5px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+  </style>
+</head>
+<body>
+  <main id="splash" class="splash" aria-label="جاري تجهيز تطبيق أنا مسلم">
+    <section class="content">
+      <img class="logo" src="/icon.png" alt="شعار أنا مسلم" />
+      <div class="eyebrow">القرآن ومواقيت الصلاة</div>
+      <h1>أنا <span>مسلم</span></h1>
+      <p class="description">مصحفك ومواقيت صلاتك وأذكارك، مع أذان يصلك في وقته حتى والتطبيق مغلق.</p>
+      <div class="features" aria-label="مزايا التطبيق">
+        <div class="feature"><b>☪</b> القرآن الكريم</div>
+        <div class="feature"><b>🕌</b> مواقيت الصلاة</div>
+        <div class="feature"><b>🔔</b> أذان في وقته</div>
+      </div>
+      <div class="progress-row"><div class="progress" role="progressbar" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><span></span></div><strong class="percent">60%</strong></div>
+      <div class="status"><i aria-hidden="true"></i> يتم تجهيز التطبيق</div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const splash = document.getElementById('splash');
+      const hide = () => splash?.classList.add('is-hidden');
+      window.__anaMuslimSplashReady = hide;
+      try { window.AnaMuslim?.webReady?.(); } catch (_) {}
+      window.addEventListener('load', () => { try { window.AnaMuslim?.webReady?.(); } catch (_) {} }, { once: true });
+      // Fallback for the local page only (7s). The native splash has no
+      // timeout by design: the loaded website must call AnaMuslim.webReady().
+      window.setTimeout(hide, 7000);
+    })();
+  </script>
+</body>
+</html>
