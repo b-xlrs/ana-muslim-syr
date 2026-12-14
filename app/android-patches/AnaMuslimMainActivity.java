@@ -50,6 +50,14 @@ import com.getcapacitor.BridgeActivity;
  * AlarmManager alarm that fires even when the app is fully closed; the
  * alarm starts AdhanService, a foreground service that plays the adhan.
  *
+ * v1.4.0: the website syncs its prayer settings via
+ * syncPrayerSettings(json) and the native side then owns the whole day
+ * (PrayerScheduler — one exact alarm per prayer, a late-prayer reminder
+ * and a daily rollover), plus an optional persistent countdown
+ * notification (CountdownService). While the app is open and the site
+ * has loaded, the site plays the adhan itself and the native alarm
+ * receiver stays quiet (isSiteHandlingAdhan()).
+ *
  * The bridge also exposes requestLocation(): the manifest declares no
  * location permission for the WebView itself, so navigator.geolocation
  * cannot work inside the app. requestLocation() fetches the device GPS
@@ -72,14 +80,43 @@ public class AnaMuslimMainActivity extends BridgeActivity {
 
     /* --- native location bridge (requestLocation) --- */
     private static final int LOCATION_REQUEST_CODE = 1001;
+    private static final int NOTIF_REQUEST_CODE = 1002; /* POST_NOTIFICATIONS (Android 13+) */
     private static final long LOCATION_FRESH_MS = 120_000L; /* last-known fix max age */
-    private static final long LOCATION_TIMEOUT_MS = 15_000L;
+    private static final long LOCATION_TIMEOUT_MS = 25_000L;
+    /* A request that never settles (e.g. its permission result was lost
+       when the activity was recreated) must not block later taps forever. */
+    private static final long LOCATION_STUCK_MS = 30_000L;
+    private long locationRequestStartedAt;
     private LocationManager locationManager;
     private LocationListener locationListener;
     private Handler locationTimeoutHandler;
     private Runnable locationTimeoutRunnable;
     private boolean locationInFlight;
     private boolean locationDelivered;
+
+    /* --- v1.4.0: who plays the adhan? ---
+       When the app is open AND the website has loaded, the website's own
+       timer plays the adhan in the WebView — the native alarm receiver
+       then stays quiet so the adhan never plays twice at once. */
+    private static volatile boolean appVisible;
+    private static volatile boolean siteReady;
+
+    /** True when the website is loaded and visible: it handles the adhan. */
+    public static boolean isSiteHandlingAdhan() {
+        return appVisible && siteReady;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        appVisible = true;
+    }
+
+    @Override
+    protected void onPause() {
+        appVisible = false;
+        super.onPause();
+    }
 
     @Override
     public void onCreate(Bundle state) {
@@ -111,6 +148,11 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         } catch (Exception ignored) {
             splash = null;
         }
+
+        /* v1.4.0: restart the persistent countdown notification if the
+           user enabled it (starting it from the activity is always
+           allowed; the service then updates it once a minute). */
+        try { CountdownService.startIfEnabled(this); } catch (Exception ignored) { }
     }
 
     private void registerBackDispatcher() {
@@ -337,6 +379,7 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == NOTIF_REQUEST_CODE) return; /* nothing to do with the answer */
         if (requestCode != LOCATION_REQUEST_CODE) return;
         boolean granted = false;
         if (grantResults != null) {
@@ -353,7 +396,14 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     /* Entry point called from the website (AnaMuslim.requestLocation()).
        Runs on the JS thread, so everything below is posted to the UI thread. */
     private void requestLocationFlow() {
-        if (locationInFlight) return; /* one fetch at a time */
+        if (locationInFlight) {
+            if (SystemClock.uptimeMillis() - locationRequestStartedAt > LOCATION_STUCK_MS) {
+                cleanupLocation(); /* previous request never settled: unstick */
+            } else {
+                return; /* one fetch at a time */
+            }
+        }
+        locationRequestStartedAt = SystemClock.uptimeMillis();
         locationDelivered = false;
         locationInFlight = true;
         boolean fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -416,10 +466,12 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     }
 
     /* Best last-known fix from GPS then network. When freshOnly, the fix
-       must be under LOCATION_FRESH_MS old and carry an accuracy. */
+       must be under LOCATION_FRESH_MS old and carry an accuracy. The
+       passive provider is included: a fix another app recently obtained
+       (e.g. Maps) is often the fastest one available indoors. */
     private Location lastKnownLocation(LocationManager lm, boolean freshOnly) {
         Location best = null;
-        for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+        for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
             Location loc;
             try { loc = lm.getLastKnownLocation(provider); } catch (Exception e) { continue; }
             if (loc == null) continue;
@@ -516,6 +568,9 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     private class AnaMuslimBridge {
         @JavascriptInterface
         public void webReady() {
+            // The website has loaded: it can play the adhan itself while
+            // the app is open (see isSiteHandlingAdhan()).
+            siteReady = true;
             // The splash shows for a full 3s; ignore an early webReady() —
             // the timer releases it. A late one releases immediately.
             if (SystemClock.uptimeMillis() - splashStartedAt < 3000L) return;
@@ -539,6 +594,44 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         @JavascriptInterface
         public void cancelAdhan() {
             try { AdhanScheduler.cancel(AnaMuslimMainActivity.this); } catch (Exception ignored) { }
+        }
+
+        /**
+         * v1.4.0 — autonomous daily schedule. The website sends its prayer
+         * settings as JSON (location, method, enabled prayers, adhan sound
+         * + audio URLs, late-reminder and countdown toggles); the native
+         * side stores them, computes all prayer times itself and arms one
+         * exact alarm per prayer, rolling to the next day on its own. See
+         * PrayerScheduler for the format and the double-playback rule.
+         */
+        @JavascriptInterface
+        public void syncPrayerSettings(String json) {
+            try { PrayerScheduler.syncFromJson(AnaMuslimMainActivity.this, json); } catch (Exception ignored) { }
+        }
+
+        /** v1.4.0 — true once the native daily scheduler owns the alarms. */
+        @JavascriptInterface
+        public boolean hasNativeSchedule() {
+            try { return PrayerScheduler.isActive(AnaMuslimMainActivity.this); } catch (Exception e) { return false; }
+        }
+
+        /**
+         * v1.4.0 — ask for the Android notification permission (Android 13+).
+         * Plain notifications (e.g. the late-prayer reminder) are blocked
+         * without it; the foreground-service notifications (adhan, countdown)
+         * are exempt. No-op when already granted or on older Android.
+         */
+        @JavascriptInterface
+        public void requestNotifications() {
+            if (Build.VERSION.SDK_INT < 33) return;
+            try {
+                if (ContextCompat.checkSelfPermission(AnaMuslimMainActivity.this,
+                        Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(AnaMuslimMainActivity.this,
+                            new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            NOTIF_REQUEST_CODE);
+                }
+            } catch (Exception ignored) { }
         }
 
         /**
