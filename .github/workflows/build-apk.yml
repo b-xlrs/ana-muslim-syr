@@ -87,6 +87,8 @@ jobs:
               'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
               'android.permission.POST_NOTIFICATIONS',
               'android.permission.RECEIVE_BOOT_COMPLETED',
+              'android.permission.ACCESS_FINE_LOCATION',
+              'android.permission.ACCESS_COARSE_LOCATION',
           ]:
               tag = f'<uses-permission android:name="{perm}" />'
               if perm not in s:
@@ -187,8 +189,8 @@ jobs:
       - name: Publish signed APK and AAB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anamuslim-v1.2.0-build-${{ github.run_number }}
-          name: أنا مسلم SYR v1.2.0 (build ${{ github.run_number }})
+          tag_name: anamuslim-v1.3.0-build-${{ github.run_number }}
+          name: أنا مسلم SYR v1.3.0 (build ${{ github.run_number }})
           body: "APK وAAB موقّعان تم بناؤهما تلقائياً من commit ${{ github.sha }}."
           files: |
             app/android/app/build/outputs/apk/release/app-release.apk
