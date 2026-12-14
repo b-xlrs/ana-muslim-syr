@@ -10,6 +10,9 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,10 +30,11 @@ import com.getcapacitor.BridgeActivity;
  * Main Capacitor activity for «أنا مسلم SYR».
  * Loads https://b-xlrs.github.io/-/#/more in a WebView.
  *
- * The native splash overlay is dismissed ONLY when the loaded website calls
- * AnaMuslim.webReady() — there is no timeout fallback by design, so the
- * website must call it on load (the local public/index.html has a 7s
- * fallback for the offline page only).
+ * The native splash overlay shows for exactly 3 seconds after launch, then
+ * fades out (300ms) to reveal the website. A webReady() call from the
+ * website before the 3s are up is ignored; one after 3s releases the splash
+ * immediately. The local public/index.html mirror has the same 3s timing
+ * (its fallback timer is 3000ms).
  *
  * The JS bridge also exposes scheduleAdhan(), which sets an exact
  * AlarmManager alarm that fires even when the app is fully closed; the
@@ -41,6 +45,9 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     private View splash;
     private boolean released;
     private ValueAnimator splashProgressAnimator;
+    private Handler splashHandler;
+    private Runnable splashReleaseRunnable;
+    private long splashStartedAt;
     private android.window.OnBackInvokedCallback backCallback;
 
     @Override
@@ -64,7 +71,12 @@ public class AnaMuslimMainActivity extends BridgeActivity {
             host.addView(splash, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
-            // Kept until the website calls AnaMuslim.webReady(). No timeout by design.
+            // Welcome screen: exactly 3s, then fade out. A webReady() call
+            // before 3s is ignored; one after 3s releases immediately.
+            splashStartedAt = SystemClock.uptimeMillis();
+            splashHandler = new Handler(Looper.getMainLooper());
+            splashReleaseRunnable = this::releaseSplash;
+            splashHandler.postDelayed(splashReleaseRunnable, 3000L);
         } catch (Exception ignored) {
             splash = null;
         }
@@ -102,6 +114,11 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         unregisterBackDispatcher();
+        if (splashHandler != null) {
+            splashHandler.removeCallbacksAndMessages(null);
+            splashHandler = null;
+        }
+        splashReleaseRunnable = null;
         if (splashProgressAnimator != null) {
             splashProgressAnimator.cancel();
             splashProgressAnimator = null;
@@ -126,15 +143,45 @@ public class AnaMuslimMainActivity extends BridgeActivity {
                 Gravity.CENTER);
         box.addView(content, contentParams);
 
+        // Basmala, small and gold at the very top.
+        TextView basmala = new TextView(this);
+        basmala.setText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ");
+        basmala.setTextColor(Color.rgb(232, 201, 90));
+        basmala.setTextSize(15);
+        basmala.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams basmalaParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        basmalaParams.bottomMargin = dp(22);
+        content.addView(basmala, basmalaParams);
+
         int logoId = getResources().getIdentifier("icon", "drawable", getPackageName());
         if (logoId != 0) {
+            // Soft gold radial glow behind a larger logo.
+            FrameLayout logoWrap = new FrameLayout(this);
+            LinearLayout.LayoutParams wrapParams = new LinearLayout.LayoutParams(dp(184), dp(184));
+            wrapParams.gravity = Gravity.CENTER_HORIZONTAL;
+            wrapParams.bottomMargin = dp(26);
+            View glow = new View(this);
+            GradientDrawable glowBg = new GradientDrawable();
+            glowBg.setShape(GradientDrawable.OVAL);
+            glowBg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            glowBg.setGradientCenter(0.5f, 0.5f);
+            glowBg.setGradientRadius(dp(92));
+            glowBg.setColors(new int[]{
+                    Color.argb(120, 201, 162, 39),
+                    Color.argb(45, 201, 162, 39),
+                    Color.TRANSPARENT});
+            glow.setBackground(glowBg);
+            logoWrap.addView(glow, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
             ImageView logo = new ImageView(this);
             logo.setImageResource(logoId);
             logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-            LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(132), dp(132));
-            logoParams.gravity = Gravity.CENTER_HORIZONTAL;
-            logoParams.bottomMargin = dp(28);
-            content.addView(logo, logoParams);
+            FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(160), dp(160));
+            logoParams.gravity = Gravity.CENTER;
+            logoWrap.addView(logo, logoParams);
+            content.addView(logoWrap, wrapParams);
         }
 
         TextView welcome = new TextView(this);
@@ -146,10 +193,19 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         welcome.setPadding(dp(22), dp(11), dp(22), dp(11));
         GradientDrawable welcomeBackground = new GradientDrawable();
         welcomeBackground.setColor(Color.rgb(20, 58, 44));
+        welcomeBackground.setStroke(dp(1), Color.argb(90, 201, 162, 39));
         welcomeBackground.setCornerRadius(dp(24));
         welcome.setBackground(welcomeBackground);
         content.addView(welcome, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleRowParams.topMargin = dp(22);
+        content.addView(titleRow, titleRowParams);
 
         TextView title = new TextView(this);
         title.setText("أنا مسلم");
@@ -157,10 +213,27 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         title.setTextSize(38);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        titleParams.topMargin = dp(22);
-        content.addView(title, titleParams);
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView syr = new TextView(this);
+        syr.setText("SYR");
+        syr.setTextColor(Color.rgb(232, 201, 90));
+        syr.setTextSize(13);
+        syr.setTypeface(null, android.graphics.Typeface.BOLD);
+        syr.setGravity(Gravity.CENTER);
+        syr.setLetterSpacing(0.35f);
+        syr.setPadding(dp(8), dp(5), dp(8), dp(5));
+        GradientDrawable syrBackground = new GradientDrawable();
+        syrBackground.setColor(Color.TRANSPARENT);
+        syrBackground.setStroke(dp(1), Color.argb(140, 201, 162, 39));
+        syrBackground.setCornerRadius(dp(8));
+        syr.setBackground(syrBackground);
+        LinearLayout.LayoutParams syrParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        syrParams.setMarginStart(dp(10));
+        syrParams.gravity = Gravity.CENTER_VERTICAL;
+        titleRow.addView(syr, syrParams);
 
         TextView description = new TextView(this);
         description.setText("مصحفك ومواقيت صلاتك وأذكارك، مع أذان يصلك في وقته حتى والتطبيق مغلق.");
@@ -186,12 +259,11 @@ public class AnaMuslimMainActivity extends BridgeActivity {
 
         ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        progress.setProgress(60);
+        progress.setProgress(0);
         progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(201, 162, 39)));
-        splashProgressAnimator = ValueAnimator.ofInt(24, 92);
-        splashProgressAnimator.setDuration(1400L);
-        splashProgressAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        splashProgressAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        // Determinate: 0 → 100% over the 3s the splash is shown.
+        splashProgressAnimator = ValueAnimator.ofInt(0, 100);
+        splashProgressAnimator.setDuration(3000L);
         splashProgressAnimator.addUpdateListener(animation ->
                 progress.setProgress((Integer) animation.getAnimatedValue()));
         splashProgressAnimator.start();
@@ -201,7 +273,7 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         content.addView(progress, progressParams);
 
         TextView status = new TextView(this);
-        status.setText("●  يتم تجهيز التطبيق");
+        status.setText("●  يتم تجهيز التطبيق…");
         status.setTextColor(Color.rgb(232, 201, 90));
         status.setTextSize(13);
         status.setGravity(Gravity.CENTER);
@@ -251,10 +323,17 @@ public class AnaMuslimMainActivity extends BridgeActivity {
                 splashProgressAnimator.cancel();
                 splashProgressAnimator = null;
             }
+            if (splashHandler != null && splashReleaseRunnable != null) {
+                splashHandler.removeCallbacks(splashReleaseRunnable);
+            }
             released = true;
             if (host != null && splash != null) {
-                host.removeView(splash);
+                final View gone = splash;
                 splash = null;
+                // Short fade, then remove the overlay.
+                gone.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+                    if (host != null) host.removeView(gone);
+                }).start();
             }
         });
     }
@@ -262,6 +341,9 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     private class AnaMuslimBridge {
         @JavascriptInterface
         public void webReady() {
+            // The splash shows for a full 3s; ignore an early webReady() —
+            // the timer releases it. A late one releases immediately.
+            if (SystemClock.uptimeMillis() - splashStartedAt < 3000L) return;
             releaseSplash();
         }
 
