@@ -1,13 +1,18 @@
 package com.syr.anamuslim;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -24,6 +29,11 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import java.util.Locale;
+
 import com.getcapacitor.BridgeActivity;
 
 /**
@@ -39,6 +49,16 @@ import com.getcapacitor.BridgeActivity;
  * The JS bridge also exposes scheduleAdhan(), which sets an exact
  * AlarmManager alarm that fires even when the app is fully closed; the
  * alarm starts AdhanService, a foreground service that plays the adhan.
+ *
+ * The bridge also exposes requestLocation(): the manifest declares no
+ * location permission for the WebView itself, so navigator.geolocation
+ * cannot work inside the app. requestLocation() fetches the device GPS
+ * position natively (LocationManager, no Play Services — works on phones
+ * without GMS) and returns it to the website via window.__anaLocation(lat,
+ * lng, accuracy), or window.__anaLocationError(reason) with reason one of
+ * 'denied' | 'disabled' | 'timeout' | 'unavailable'. It needs
+ * ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION in the manifest (added by
+ * the CI workflow's manifest-patching step).
  */
 public class AnaMuslimMainActivity extends BridgeActivity {
     private ViewGroup host;
@@ -49,6 +69,17 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     private Runnable splashReleaseRunnable;
     private long splashStartedAt;
     private android.window.OnBackInvokedCallback backCallback;
+
+    /* --- native location bridge (requestLocation) --- */
+    private static final int LOCATION_REQUEST_CODE = 1001;
+    private static final long LOCATION_FRESH_MS = 120_000L; /* last-known fix max age */
+    private static final long LOCATION_TIMEOUT_MS = 15_000L;
+    private LocationManager locationManager;
+    private LocationListener locationListener;
+    private Handler locationTimeoutHandler;
+    private Runnable locationTimeoutRunnable;
+    private boolean locationInFlight;
+    private boolean locationDelivered;
 
     @Override
     public void onCreate(Bundle state) {
@@ -114,6 +145,7 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         unregisterBackDispatcher();
+        cleanupLocation();
         if (splashHandler != null) {
             splashHandler.removeCallbacksAndMessages(null);
             splashHandler = null;
@@ -302,6 +334,149 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         parent.addView(feature, params);
     }
 
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != LOCATION_REQUEST_CODE) return;
+        boolean granted = false;
+        if (grantResults != null) {
+            for (int r : grantResults) {
+                if (r == PackageManager.PERMISSION_GRANTED) { granted = true; break; }
+            }
+        }
+        if (granted) startLocationFetch();
+        else reportLocationError("denied");
+    }
+
+    /* ---------- native location bridge ---------- */
+
+    /* Entry point called from the website (AnaMuslim.requestLocation()).
+       Runs on the JS thread, so everything below is posted to the UI thread. */
+    private void requestLocationFlow() {
+        if (locationInFlight) return; /* one fetch at a time */
+        locationDelivered = false;
+        locationInFlight = true;
+        boolean fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!fine && !coarse) {
+            /* One runtime request only — the outcome is reported in
+               onRequestPermissionsResult; never loop the prompt. */
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                    LOCATION_REQUEST_CODE);
+            return;
+        }
+        startLocationFetch();
+    }
+
+    private void startLocationFetch() {
+        LocationManager lm;
+        try {
+            lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        } catch (Exception e) {
+            reportLocationError("unavailable");
+            return;
+        }
+        if (lm == null) { reportLocationError("unavailable"); return; }
+        locationManager = lm;
+        boolean gpsOn = false, netOn = false;
+        try { gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER); } catch (Exception ignored) { }
+        try { netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER); } catch (Exception ignored) { }
+        if (!gpsOn && !netOn) { reportLocationError("disabled"); return; }
+        /* Fast path: a fresh, accurate last-known fix — no waiting. */
+        Location fresh = lastKnownLocation(lm, true);
+        if (fresh != null) { deliverLocation(fresh); return; }
+        /* Single fresh fix: GPS first (high accuracy), network as fallback.
+           Whichever fires first wins — deliverLocation() guards duplicates. */
+        locationListener = new LocationListener() {
+            @Override public void onLocationChanged(Location location) { deliverLocation(location); }
+            @Override public void onProviderEnabled(String provider) { }
+            @Override public void onProviderDisabled(String provider) { }
+        };
+        try {
+            if (gpsOn) lm.requestSingleUpdate(LocationManager.GPS_PROVIDER, locationListener, Looper.getMainLooper());
+            if (netOn) lm.requestSingleUpdate(LocationManager.NETWORK_PROVIDER, locationListener, Looper.getMainLooper());
+        } catch (SecurityException e) {
+            reportLocationError("denied");
+            return;
+        } catch (Exception e) {
+            reportLocationError("unavailable");
+            return;
+        }
+        /* Timeout: fall back to any last-known fix, else report 'timeout'. */
+        locationTimeoutHandler = new Handler(Looper.getMainLooper());
+        locationTimeoutRunnable = () -> {
+            Location stale = lastKnownLocation(lm, false);
+            if (stale != null) deliverLocation(stale);
+            else reportLocationError("timeout");
+        };
+        locationTimeoutHandler.postDelayed(locationTimeoutRunnable, LOCATION_TIMEOUT_MS);
+    }
+
+    /* Best last-known fix from GPS then network. When freshOnly, the fix
+       must be under LOCATION_FRESH_MS old and carry an accuracy. */
+    private Location lastKnownLocation(LocationManager lm, boolean freshOnly) {
+        Location best = null;
+        for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            Location loc;
+            try { loc = lm.getLastKnownLocation(provider); } catch (Exception e) { continue; }
+            if (loc == null) continue;
+            if (freshOnly && (!loc.hasAccuracy()
+                    || System.currentTimeMillis() - loc.getTime() > LOCATION_FRESH_MS)) continue;
+            if (best == null || loc.getTime() > best.getTime()) best = loc;
+        }
+        return best;
+    }
+
+    private void deliverLocation(Location loc) {
+        if (loc == null || locationDelivered) return;
+        locationDelivered = true;
+        cleanupLocation();
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            final String js = "window.__anaLocation && window.__anaLocation("
+                    + String.format(Locale.US, "%f", loc.getLatitude()) + ", "
+                    + String.format(Locale.US, "%f", loc.getLongitude()) + ", "
+                    + (loc.hasAccuracy() ? String.format(Locale.US, "%f", loc.getAccuracy()) : "-1") + ")";
+            webView.post(() -> {
+                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) { }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    private void reportLocationError(String reason) {
+        if (locationDelivered) return;
+        locationDelivered = true;
+        cleanupLocation();
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView == null) return;
+            final String safe = reason == null ? "unavailable" : reason.replace("'", "");
+            final String js = "window.__anaLocationError && window.__anaLocationError('" + safe + "')";
+            webView.post(() -> {
+                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) { }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    /* Remove location updates and the timeout; always called when a location
+       request ends (success, error, timeout) or the activity is destroyed. */
+    private void cleanupLocation() {
+        locationInFlight = false;
+        if (locationTimeoutHandler != null && locationTimeoutRunnable != null) {
+            locationTimeoutHandler.removeCallbacks(locationTimeoutRunnable);
+        }
+        locationTimeoutHandler = null;
+        locationTimeoutRunnable = null;
+        if (locationManager != null && locationListener != null) {
+            try { locationManager.removeUpdates(locationListener); } catch (Exception ignored) { }
+        }
+        locationListener = null;
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -364,6 +539,22 @@ public class AnaMuslimMainActivity extends BridgeActivity {
         @JavascriptInterface
         public void cancelAdhan() {
             try { AdhanScheduler.cancel(AnaMuslimMainActivity.this); } catch (Exception ignored) { }
+        }
+
+        /**
+         * Native GPS location for the website: the WebView has no location
+         * permission of its own, so navigator.geolocation cannot work inside
+         * the app. Returns the device position via window.__anaLocation(lat,
+         * lng, accuracy), or window.__anaLocationError(reason) with reason
+         * one of 'denied' | 'disabled' | 'timeout' | 'unavailable'.
+         * Uses LocationManager only (no Play Services).
+         */
+        @JavascriptInterface
+        public void requestLocation() {
+            runOnUiThread(() -> {
+                try { requestLocationFlow(); }
+                catch (Exception ignored) { reportLocationError("unavailable"); }
+            });
         }
 
         /**
