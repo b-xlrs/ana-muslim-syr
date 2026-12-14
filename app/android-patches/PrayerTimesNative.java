@@ -58,7 +58,7 @@ public final class PrayerTimesNative {
             default: m = CalculationMethod.MUSLIM_WORLD_LEAGUE; break;
         }
         CalculationParameters p = m.getParameters();
-        p.setMadhab(Madhab.SHAFI); /* Asr always Shafi'i, like the website */
+        p.madhab = Madhab.SHAFI; /* Asr always Shafi'i, like the website */
         return p;
     }
 
@@ -69,11 +69,11 @@ public final class PrayerTimesNative {
             DateComponents date = DateComponents.from(day.getTime());
             PrayerTimes t = new PrayerTimes(coords, date, paramsFor(method));
             return new long[]{
-                    t.getFajr().getTime(),
-                    t.getDhuhr().getTime(),
-                    t.getAsr().getTime(),
-                    t.getMaghrib().getTime(),
-                    t.getIsha().getTime()
+                    t.fajr.getTime(),
+                    t.dhuhr.getTime(),
+                    t.asr.getTime(),
+                    t.maghrib.getTime(),
+                    t.isha.getTime()
             };
         } catch (Exception e) {
             return null;

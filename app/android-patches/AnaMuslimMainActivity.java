@@ -107,13 +107,13 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         appVisible = true;
     }
 
     @Override
-    protected void onPause() {
+    public void onPause() {
         appVisible = false;
         super.onPause();
     }
