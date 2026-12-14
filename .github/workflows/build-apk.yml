@@ -68,6 +68,10 @@ jobs:
           cp android-patches/AdhanService.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/BootReceiver.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/GoogleSignInHelper.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/PrayerTimesNative.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/PrayerScheduler.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/PrayerAlarmReceiver.java android/app/src/main/java/com/syr/anamuslim/
+          cp android-patches/CountdownService.java android/app/src/main/java/com/syr/anamuslim/
 
       - name: Register MainActivity, receivers, service and permissions
         run: |
@@ -89,6 +93,7 @@ jobs:
               'android.permission.RECEIVE_BOOT_COMPLETED',
               'android.permission.ACCESS_FINE_LOCATION',
               'android.permission.ACCESS_COARSE_LOCATION',
+              'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
           ]:
               tag = f'<uses-permission android:name="{perm}" />'
               if perm not in s:
@@ -100,6 +105,8 @@ jobs:
                 </intent-filter>
             </receiver>
             <service android:name=".AdhanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+            <receiver android:name=".PrayerAlarmReceiver" android:exported="false" />
+            <service android:name=".CountdownService" android:exported="false" android:foregroundServiceType="specialUse" />
           '''
           if 'AdhanAlarmReceiver' not in s:
               s = s.replace('</application>', extra + '</application>')
@@ -158,6 +165,18 @@ jobs:
               s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps, s, count=1)
           p.write_text(s)
           PY
+      - name: Add prayer-times (adhan-java) dependency
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle')
+          s = p.read_text()
+          deps = '    implementation "com.batoulapps.adhan:adhan:1.2.1"\n    implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"\n'
+          if 'com.batoulapps.adhan' not in s:
+              s = re.sub(r'(dependencies\s*\{)', r'\1\n' + deps, s, count=1)
+          p.write_text(s)
+          PY
 
       - name: Build signed release APK and AAB
         working-directory: app/android
@@ -189,8 +208,8 @@ jobs:
       - name: Publish signed APK and AAB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anamuslim-v1.3.0-build-${{ github.run_number }}
-          name: أنا مسلم SYR v1.3.0 (build ${{ github.run_number }})
+          tag_name: anamuslim-v1.4.0-build-${{ github.run_number }}
+          name: أنا مسلم SYR v1.4.0 (build ${{ github.run_number }})
           body: "APK وAAB موقّعان تم بناؤهما تلقائياً من commit ${{ github.sha }}."
           files: |
             app/android/app/build/outputs/apk/release/app-release.apk
