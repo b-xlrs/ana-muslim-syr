@@ -149,6 +149,10 @@ public class AnaMuslimMainActivity extends BridgeActivity {
             splash = null;
         }
 
+        /* Re-arm the whole day's adhan alarms on every app open (no-op if
+           settings were never synced): opening the app always restores the
+           schedule after an update, force-stop or clock change. */
+        try { PrayerScheduler.scheduleDay(this); } catch (Exception ignored) { }
         /* v1.4.0: restart the persistent countdown notification if the
            user enabled it (starting it from the activity is always
            allowed; the service then updates it once a minute). */

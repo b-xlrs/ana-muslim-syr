@@ -44,8 +44,7 @@ public class AdhanScheduler {
                 .apply();
 
         // Download the adhan audio now, so it plays from cache at prayer time.
-        final String url = audioUrl;
-        new Thread(() -> downloadToCache(ctx, url)).start();
+        ensureCached(ctx, audioUrl);
 
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
@@ -86,10 +85,27 @@ public class AdhanScheduler {
         return new File(ctx.getCacheDir(), "adhan.mp3");
     }
 
+    /** Cache file for one specific recording. Each URL gets its own file,
+        so changing the adhan voice (or Fajr vs. the other prayers) never
+        plays a stale recording cached for a different URL. */
+    static File cachedAudioFileFor(Context ctx, String audioUrl) {
+        if (audioUrl == null || audioUrl.isEmpty()) return cachedAudioFile(ctx);
+        return new File(ctx.getCacheDir(), "adhan-" + Integer.toHexString(audioUrl.hashCode()) + ".mp3");
+    }
+
+    /** Download a recording to its cache file in the background (no-op if
+        already cached). Safe to call repeatedly. */
+    public static void ensureCached(Context ctx, String audioUrl) {
+        if (audioUrl == null || audioUrl.isEmpty()) return;
+        final Context app = ctx.getApplicationContext();
+        final String url = audioUrl;
+        new Thread(() -> downloadToCache(app, url)).start();
+    }
+
     private static void downloadToCache(Context ctx, String audioUrl) {
         if (audioUrl == null || audioUrl.isEmpty()) return;
         try {
-            File out = cachedAudioFile(ctx);
+            File out = cachedAudioFileFor(ctx, audioUrl);
             if (out.exists() && out.length() > 0) return; // already cached
             HttpURLConnection conn = (HttpURLConnection) new URL(audioUrl).openConnection();
             conn.setConnectTimeout(15000);

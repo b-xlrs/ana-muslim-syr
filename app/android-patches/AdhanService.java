@@ -41,16 +41,17 @@ public class AdhanService extends Service {
         if (title == null) title = "حان موعد الصلاة";
         String url = intent != null ? intent.getStringExtra(EXTRA_URL) : null;
 
+        stopPlayback(); /* never overlap two adhans (before startForeground,
+                           since stopPlayback also leaves foreground state) */
         createChannel();
         startForeground(NOTIF_ID, buildNotification(title));
-
         try {
             player = new MediaPlayer();
             player.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
-            File cached = AdhanScheduler.cachedAudioFile(this);
+            File cached = AdhanScheduler.cachedAudioFileFor(this, url);
             if (cached.exists() && cached.length() > 0) {
                 player.setDataSource(cached.getAbsolutePath());
             } else if (url != null && !url.isEmpty()) {
@@ -61,8 +62,10 @@ public class AdhanService extends Service {
             }
             player.setOnCompletionListener(mp -> { stopPlayback(); stopSelf(); });
             player.setOnErrorListener((mp, what, extra) -> { stopPlayback(); stopSelf(); return true; });
-            player.prepare();
-            player.start();
+            /* prepare() on a network stream can block the main thread for
+               seconds; prepare asynchronously and start when ready. */
+            player.setOnPreparedListener(mp -> { try { mp.start(); } catch (Exception e) { stopPlayback(); stopSelf(); } });
+            player.prepareAsync();
         } catch (IOException | IllegalStateException e) {
             stopPlayback();
             stopSelf();

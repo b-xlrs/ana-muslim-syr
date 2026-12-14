@@ -5,6 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -95,6 +97,28 @@ public class CountdownService extends Service {
         handler.postDelayed(ticker, TICK_MS);
     }
 
+    /** App logo as a bitmap for the notification's large icon and the
+        expanded (big-picture) background. Scaled down: the source icon is
+        large and notifications do not need full resolution. */
+    private Bitmap logoBitmap() {
+        try {
+            int id = getResources().getIdentifier("icon", "drawable", getPackageName());
+            if (id == 0) return null;
+            Bitmap bmp = BitmapFactory.decodeResource(getResources(), id);
+            if (bmp == null) return null;
+            int max = 512;
+            if (bmp.getWidth() > max || bmp.getHeight() > max) {
+                float scale = Math.min((float) max / bmp.getWidth(), (float) max / bmp.getHeight());
+                bmp = Bitmap.createScaledBitmap(bmp,
+                        Math.max(1, Math.round(bmp.getWidth() * scale)),
+                        Math.max(1, Math.round(bmp.getHeight() * scale)), true);
+            }
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private Notification buildNotification() {
         String text = countdownText();
         Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
@@ -107,12 +131,27 @@ public class CountdownService extends Service {
         } else {
             b = new Notification.Builder(this);
         }
+        Bitmap logo = logoBitmap();
         b.setContentTitle("أنا مسلم SYR")
                 .setContentText(text)
+                .setSubText("موعد الأذان القادم")
                 .setSmallIcon(smallIcon())
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setShowWhen(false);
+        if (logo != null) {
+            /* Logo as large icon, and as the expanded notification's
+               background picture (swipe/expand the notification to see it
+               with the full countdown, day, date and adhan time). */
+            b.setLargeIcon(logo);
+            b.setStyle(new Notification.BigPictureStyle()
+                    .bigPicture(logo)
+                    .bigLargeIcon((Bitmap) null)
+                    .setBigContentTitle("أنا مسلم SYR")
+                    .setSummaryText(text));
+        } else {
+            b.setStyle(new Notification.BigTextStyle().bigText(text));
+        }
         if (openPi != null) b.setContentIntent(openPi);
         return b.build();
     }
@@ -133,9 +172,11 @@ public class CountdownService extends Service {
             else remain = String.format(Locale.US, "%02d:%02d", mins / 60, mins % 60);
         }
         Date now = new Date();
-        String day = new SimpleDateFormat("EEEE d MMMM", new Locale("ar")).format(now);
+        String day = new SimpleDateFormat("EEEE d MMMM yyyy", new Locale("ar")).format(now);
         String time = new SimpleDateFormat("HH:mm", Locale.US).format(now);
-        return "المتبقي على أذان " + name + " " + remain + " — " + day + "، " + time;
+        String adhanAt = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(next[1]));
+        return "المتبقي على أذان " + name + " " + remain
+                + " (الأذان الساعة " + adhanAt + ") — " + day + "، الآن " + time;
     }
 
     private int smallIcon() {

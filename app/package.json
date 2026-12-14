@@ -1,1 +1,31 @@
-{"dependencies":{"@capacitor-community/file-opener":"^8.0.0","@capacitor-community/privacy-screen":"^8.0.0","@capacitor/android":"^8.0.0","@capacitor/browser":"^8.0.0","@capacitor/camera":"^8.0.0","@capacitor/cli":"^8.0.0","@capacitor/clipboard":"^8.0.0","@capacitor/core":"^8.0.0","@capacitor/device":"^8.0.0","@capacitor/dialog":"^8.0.0","@capacitor/filesystem":"^8.0.0","@capacitor/geolocation":"^8.0.0","@capacitor/haptics":"^8.0.0","@capacitor/keyboard":"^8.0.0","@capacitor/local-notifications":"^8.0.0","@capacitor/preferences":"^8.0.0","@capacitor/share":"^8.0.0"},"description":"أنا مسلم SYR — تطبيق أندرويد لموقع نُور: القرآن ومواقيت الصلاة، مع أذان يعمل والتطبيق مغلق","devDependencies":{"esbuild":"^0.25.0"},"name":"ana-muslim-syr","scripts":{"add-android":"npx cap add android && npx cap sync android","sync":"npx cap sync android"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "@capacitor-community/file-opener": "^8.0.0",
+    "@capacitor-community/privacy-screen": "^8.0.0",
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/browser": "^8.0.0",
+    "@capacitor/camera": "^8.0.0",
+    "@capacitor/cli": "^8.0.0",
+    "@capacitor/clipboard": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/device": "^8.0.0",
+    "@capacitor/dialog": "^8.0.0",
+    "@capacitor/filesystem": "^8.0.0",
+    "@capacitor/geolocation": "^8.0.0",
+    "@capacitor/haptics": "^8.0.0",
+    "@capacitor/keyboard": "^8.0.0",
+    "@capacitor/local-notifications": "^8.0.0",
+    "@capacitor/preferences": "^8.0.0",
+    "@capacitor/share": "^8.0.0"
+  },
+  "description": "أنا مسلم SYR — تطبيق أندرويد لموقع نُور: القرآن ومواقيت الصلاة، مع أذان يعمل والتطبيق مغلق",
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "name": "ana-muslim-syr",
+  "scripts": {
+    "add-android": "npx cap add android && npx cap sync android",
+    "sync": "npx cap sync android"
+  },
+  "version": "1.5.0"
+}

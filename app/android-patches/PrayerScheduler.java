@@ -58,6 +58,12 @@ public final class PrayerScheduler {
 
     public static final int RC_ADHAN_BASE = 1100;
     public static final int RC_LATE_BASE = 1200;
+    /* Tomorrow's alarms MUST use different request codes from today's:
+       PendingIntent identity ignores extras, so reusing RC_ADHAN_BASE + i
+       for tomorrow would REPLACE today's still-pending alarm for the same
+       prayer and today's adhan would never fire. */
+    public static final int RC_ADHAN_TOMORROW_BASE = 1150;
+    public static final int RC_LATE_TOMORROW_BASE = 1250;
     public static final int RC_ROLLOVER = 1300;
 
     public static final String[] PRAYER_KEYS = PrayerTimesNative.KEYS;
@@ -87,14 +93,17 @@ public final class PrayerScheduler {
         if (json == null) return false;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String old = prefs.getString(KEY_JSON, null);
-        if (json.equals(old)) return false;
-        prefs.edit().putString(KEY_JSON, json).apply();
+        boolean changed = !json.equals(old);
+        if (changed) prefs.edit().putString(KEY_JSON, json).apply();
+        /* Even when settings are identical, re-arm the alarms: they may have
+           been lost (app update, force-stop, clock/timezone change) and
+           opening the app must always restore the schedule. */
         try { scheduleDay(ctx); } catch (Exception ignored) { }
         try {
             if (countdownOn(ctx)) CountdownService.startIfEnabled(ctx);
             else CountdownService.stop(ctx);
         } catch (Exception ignored) { }
-        return true;
+        return changed;
     }
 
     public static boolean countdownOn(Context ctx) {
@@ -149,6 +158,11 @@ public final class PrayerScheduler {
 
         /* The legacy single alarm is dead once this scheduler is active. */
         try { AdhanScheduler.cancel(ctx); } catch (Exception ignored) { }
+        /* Pre-download both adhan sounds now (while we may have network) so
+           playback at prayer time never depends on connectivity, and Fajr
+           keeps its own recording instead of reusing a stale cached file. */
+        try { AdhanScheduler.ensureCached(ctx, adhanUrl); } catch (Exception ignored) { }
+        try { AdhanScheduler.ensureCached(ctx, fajrUrl); } catch (Exception ignored) { }
 
         cancelAllAlarms(ctx);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
@@ -169,14 +183,14 @@ public final class PrayerScheduler {
                     in.putExtra(EXTRA_PRAYER_NAME, PRAYER_NAMES[i]);
                     in.putExtra(EXTRA_TITLE, "حان موعد صلاة " + PRAYER_NAMES[i]);
                     in.putExtra(EXTRA_URL, url == null ? "" : url);
-                    setExact(ctx, am, in, at, RC_ADHAN_BASE + i);
+                    setExact(ctx, am, in, at, (off == 0 ? RC_ADHAN_BASE : RC_ADHAN_TOMORROW_BASE) + i);
                 }
                 if (lateOn && at + lateMinutes * 60_000L > now) {
                     Intent in = alarmIntent(ctx, ACTION_LATE_REMINDER);
                     in.putExtra(EXTRA_PRAYER_KEY, PRAYER_KEYS[i]);
                     in.putExtra(EXTRA_PRAYER_NAME, PRAYER_NAMES[i]);
                     in.putExtra(EXTRA_MINUTES, lateMinutes);
-                    setExact(ctx, am, in, at + lateMinutes * 60_000L, RC_LATE_BASE + i);
+                    setExact(ctx, am, in, at + lateMinutes * 60_000L, (off == 0 ? RC_LATE_BASE : RC_LATE_TOMORROW_BASE) + i);
                 }
             }
         }
@@ -193,7 +207,9 @@ public final class PrayerScheduler {
         if (am == null) return;
         for (int i = 0; i < PRAYER_KEYS.length; i++) {
             am.cancel(pendingIntent(ctx, alarmIntent(ctx, ACTION_PRAYER_ADHAN), RC_ADHAN_BASE + i));
+            am.cancel(pendingIntent(ctx, alarmIntent(ctx, ACTION_PRAYER_ADHAN), RC_ADHAN_TOMORROW_BASE + i));
             am.cancel(pendingIntent(ctx, alarmIntent(ctx, ACTION_LATE_REMINDER), RC_LATE_BASE + i));
+            am.cancel(pendingIntent(ctx, alarmIntent(ctx, ACTION_LATE_REMINDER), RC_LATE_TOMORROW_BASE + i));
         }
         am.cancel(pendingIntent(ctx, alarmIntent(ctx, ACTION_DAILY_RESCHEDULE), RC_ROLLOVER));
     }
