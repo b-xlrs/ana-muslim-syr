@@ -9,7 +9,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.AudioFocusRequest;
 import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.PowerManager;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -24,11 +27,15 @@ import java.io.IOException;
 public class AdhanService extends Service {
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_URL = "audioUrl";
+    public static final String EXTRA_PRAYER_KEY = "prayerKey";
     public static final String ACTION_STOP = "com.syr.anamuslim.ACTION_STOP_ADHAN";
     private static final String CHANNEL_ID = "adhan";
     private static final int NOTIF_ID = 2001;
 
     private MediaPlayer player;
+    private PowerManager.WakeLock wakeLock;
+    private AudioFocusRequest focusRequest;
+    private boolean triedBundled;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -45,32 +52,107 @@ public class AdhanService extends Service {
                            since stopPlayback also leaves foreground state) */
         createChannel();
         startForeground(NOTIF_ID, buildNotification(title));
+        acquireWakeLock();
+        requestAudioFocus();
+        triedBundled = false;
+        String prayerKey = intent != null ? intent.getStringExtra(EXTRA_PRAYER_KEY) : null;
+        /* Playback chain, most reliable first:
+           1. the downloaded recording in internal storage (offline-safe)
+           2. the adhan bundled inside the APK (works with no network at
+              all, even if the download never happened)
+           3. streaming the URL as a last resort
+           Any failure falls through to the bundled recording instead of
+           silence. */
+        File cached = AdhanScheduler.cachedAudioFileFor(this, url);
+        if (cached.exists() && cached.length() > 50_000) {
+            play(() -> player.setDataSource(cached.getAbsolutePath()), prayerKey);
+        } else if (!playBundled(prayerKey)) {
+            if (url != null && !url.isEmpty()) {
+                play(() -> player.setDataSource(url), prayerKey);
+            } else {
+                stopPlayback();
+                stopSelf();
+            }
+        }
+        return START_NOT_STICKY;
+    }
+
+    private interface DataSourceSetter { void set() throws IOException; }
+
+    private void play(DataSourceSetter setter, String prayerKey) {
         try {
+            if (player != null) { try { player.release(); } catch (Exception ignored) { } }
             player = new MediaPlayer();
+            /* USAGE_ALARM, not NOTIFICATION: the adhan must sound on the
+               alarm stream (audible in silent/DND modes that mute
+               notifications), like a clock alarm. */
             player.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
-            File cached = AdhanScheduler.cachedAudioFileFor(this, url);
-            if (cached.exists() && cached.length() > 0) {
-                player.setDataSource(cached.getAbsolutePath());
-            } else if (url != null && !url.isEmpty()) {
-                player.setDataSource(url);
-            } else {
-                stopSelf();
-                return START_NOT_STICKY;
-            }
+            setter.set();
             player.setOnCompletionListener(mp -> { stopPlayback(); stopSelf(); });
-            player.setOnErrorListener((mp, what, extra) -> { stopPlayback(); stopSelf(); return true; });
-            /* prepare() on a network stream can block the main thread for
-               seconds; prepare asynchronously and start when ready. */
-            player.setOnPreparedListener(mp -> { try { mp.start(); } catch (Exception e) { stopPlayback(); stopSelf(); } });
+            player.setOnErrorListener((mp, what, extra) -> {
+                if (!triedBundled && playBundled(prayerKey)) return true;
+                stopPlayback(); stopSelf(); return true;
+            });
+            player.setOnPreparedListener(mp -> {
+                try { mp.start(); }
+                catch (Exception e) {
+                    if (!triedBundled && playBundled(prayerKey)) return;
+                    stopPlayback(); stopSelf();
+                }
+            });
             player.prepareAsync();
-        } catch (IOException | IllegalStateException e) {
+        } catch (Exception e) {
+            if (!triedBundled && playBundled(prayerKey)) return;
             stopPlayback();
             stopSelf();
         }
-        return START_NOT_STICKY;
+    }
+
+    /** Play the recording bundled in the APK (res/raw), fully offline. */
+    private boolean playBundled(String prayerKey) {
+        triedBundled = true;
+        String name = "fajr".equals(prayerKey) ? "adhan_fajr" : "adhan";
+        int resId = getResources().getIdentifier(name, "raw", getPackageName());
+        if (resId == 0 && !"adhan".equals(name)) {
+            resId = getResources().getIdentifier("adhan", "raw", getPackageName());
+        }
+        if (resId == 0) return false;
+        final int id = resId;
+        play(() -> player.setDataSource(this,
+                Uri.parse("android.resource://" + getPackageName() + "/" + id)), prayerKey);
+        return true;
+    }
+
+    private void acquireWakeLock() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return;
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ana-muslim:adhan");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire(10 * 60 * 1000L);
+        } catch (Exception ignored) { }
+    }
+
+    private void requestAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build())
+                        .build();
+                am.requestAudioFocus(focusRequest);
+            } else {
+                am.requestAudioFocus(null, AudioManager.STREAM_ALARM,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+            }
+        } catch (Exception ignored) { }
     }
 
     private Notification buildNotification(String title) {
@@ -121,6 +203,17 @@ public class AdhanService extends Service {
             }
         } catch (Exception ignored) { }
         try { stopForeground(true); } catch (Exception ignored) { }
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+            wakeLock = null;
+        } catch (Exception ignored) { }
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && Build.VERSION.SDK_INT >= 26 && focusRequest != null) {
+                am.abandonAudioFocusRequest(focusRequest);
+                focusRequest = null;
+            }
+        } catch (Exception ignored) { }
     }
 
     @Override

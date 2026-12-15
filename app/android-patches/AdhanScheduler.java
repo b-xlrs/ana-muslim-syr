@@ -82,7 +82,9 @@ public class AdhanScheduler {
     }
 
     static File cachedAudioFile(Context ctx) {
-        return new File(ctx.getCacheDir(), "adhan.mp3");
+        /* Internal files dir, not the cache dir: Android may purge the
+           cache at any time, which silently broke offline playback. */
+        return new File(ctx.getFilesDir(), "adhan.mp3");
     }
 
     /** Cache file for one specific recording. Each URL gets its own file,
@@ -90,7 +92,7 @@ public class AdhanScheduler {
         plays a stale recording cached for a different URL. */
     static File cachedAudioFileFor(Context ctx, String audioUrl) {
         if (audioUrl == null || audioUrl.isEmpty()) return cachedAudioFile(ctx);
-        return new File(ctx.getCacheDir(), "adhan-" + Integer.toHexString(audioUrl.hashCode()) + ".mp3");
+        return new File(ctx.getFilesDir(), "adhan-" + Integer.toHexString(audioUrl.hashCode()) + ".mp3");
     }
 
     /** Download a recording to its cache file in the background (no-op if
@@ -104,19 +106,33 @@ public class AdhanScheduler {
 
     private static void downloadToCache(Context ctx, String audioUrl) {
         if (audioUrl == null || audioUrl.isEmpty()) return;
-        try {
-            File out = cachedAudioFileFor(ctx, audioUrl);
-            if (out.exists() && out.length() > 0) return; // already cached
-            HttpURLConnection conn = (HttpURLConnection) new URL(audioUrl).openConnection();
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(30000);
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream fos = new FileOutputStream(out)) {
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) != -1) fos.write(buf, 0, n);
+        File out = cachedAudioFileFor(ctx, audioUrl);
+        if (out.exists() && out.length() > 50_000) return; // already cached
+        /* Retry a few times and download to a temp file first: a partial
+           download must never be mistaken for a complete recording. */
+        for (int attempt = 0; attempt < 3; attempt++) {
+            File tmp = new File(out.getAbsolutePath() + ".tmp");
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(audioUrl).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("User-Agent", "AnaMuslimSYR/1.6 (Android)");
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) continue;
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream fos = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) != -1) fos.write(buf, 0, n);
+                }
+                if (tmp.length() > 50_000) {
+                    if (out.exists()) out.delete();
+                    if (tmp.renameTo(out)) return;
+                }
+                tmp.delete();
+            } catch (Exception ignored) {
+                try { tmp.delete(); } catch (Exception ignored2) { }
             }
-        } catch (Exception ignored) { /* played from the network URL as fallback */ }
+            try { Thread.sleep(5_000L * (attempt + 1)); } catch (Exception ignored) { }
+        }
     }
 }

@@ -17,7 +17,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.net.Uri;
+import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -122,6 +125,11 @@ public class AnaMuslimMainActivity extends BridgeActivity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         registerBackDispatcher();
+        /* Arm the adhan alarms first, before any WebView work, and ask for
+           the permissions the adhan depends on. With the built-in defaults
+           this works even on a first launch with no internet. */
+        try { PrayerScheduler.scheduleDay(this); } catch (Exception ignored) { }
+        requestAdhanPermissions();
 
         WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView == null) return;
@@ -157,6 +165,38 @@ public class AnaMuslimMainActivity extends BridgeActivity {
            user enabled it (starting it from the activity is always
            allowed; the service then updates it once a minute). */
         try { CountdownService.startIfEnabled(this); } catch (Exception ignored) { }
+    }
+
+    /**
+     * Notifications (Android 13+) and a battery-optimization exemption are
+     * what let the adhan fire on time with the app closed; aggressive OEM
+     * battery managers otherwise defer or drop the alarm/service. Asked
+     * once, then never nagged again.
+     */
+    private void requestAdhanPermissions() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && ContextCompat.checkSelfPermission(this,
+                            Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        NOTIF_REQUEST_CODE);
+            }
+        } catch (Exception ignored) { }
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                SharedPreferences prefs = getSharedPreferences("ana_muslim_prayer", Context.MODE_PRIVATE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())
+                        && !prefs.getBoolean("batteryExemptionAsked", false)) {
+                    prefs.edit().putBoolean("batteryExemptionAsked", true).apply();
+                    Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                }
+            }
+        } catch (Exception ignored) { }
     }
 
     private void registerBackDispatcher() {

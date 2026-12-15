@@ -77,8 +77,27 @@ public final class PrayerScheduler {
     private static JSONObject stored(Context ctx) {
         try {
             String raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_JSON, null);
-            if (raw == null) return null;
+            if (raw == null) return defaults();
             return new JSONObject(raw);
+        } catch (Exception e) {
+            return defaults();
+        }
+    }
+
+    /**
+     * Built-in defaults (Damascus, Muslim World League, every prayer on).
+     * The adhan must work even if the website never loaded (first launch
+     * offline, site unreachable): previously scheduleDay() returned early
+     * when nothing was synced, so no alarm existed at all and the adhan
+     * never fired. The website sync overwrites these as soon as it loads.
+     */
+    private static JSONObject defaults() {
+        try {
+            return new JSONObject("{\"lat\":33.5138,\"lng\":36.2765,"
+                    + "\"method\":\"MuslimWorldLeague\",\"adhanSound\":true,"
+                    + "\"adhanUrl\":\"https://cdn.aladhan.com/audio/adhans/a1.mp3\","
+                    + "\"fajrUrl\":\"https://cdn.aladhan.com/audio/adhans/fajr.mp3\","
+                    + "\"lateOn\":true,\"lateMinutes\":15,\"countdownOn\":false}");
         } catch (Exception e) {
             return null;
         }
@@ -144,7 +163,7 @@ public final class PrayerScheduler {
     /** Arm today's + tomorrow's alarms. Safe to call repeatedly. */
     public static void scheduleDay(Context ctx) {
         JSONObject j = stored(ctx);
-        if (j == null) return; /* never synced: nothing to schedule */
+        if (j == null) return;
         double lat = j.optDouble("lat", Double.NaN);
         double lng = j.optDouble("lng", Double.NaN);
         if (!Double.isFinite(lat) || !Double.isFinite(lng)) return;
@@ -230,6 +249,18 @@ public final class PrayerScheduler {
 
     private static void setExact(Context ctx, AlarmManager am, Intent intent, long at, int requestCode) {
         PendingIntent pi = pendingIntent(ctx, intent, requestCode);
+        /* setAlarmClock is the strongest alarm Android offers: it is exempt
+           from Doze and battery-optimization deferral and does not need the
+           exact-alarm permission, which is exactly what a prayer adhan is.
+           Fall back to exact/inexact alarms only if it is refused. */
+        try {
+            Intent show = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            PendingIntent showPi = show == null ? pi : PendingIntent.getActivity(ctx, 0, show,
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                            | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showPi), pi);
+            return;
+        } catch (Exception ignored) { }
         if (Build.VERSION.SDK_INT >= 31) {
             try {
                 if (am.canScheduleExactAlarms()) {

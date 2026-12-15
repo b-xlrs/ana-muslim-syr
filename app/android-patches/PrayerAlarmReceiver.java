@@ -64,14 +64,17 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
     }
 
     private void onPrayerAdhan(Context context, Intent intent) {
-        /* The website plays the adhan itself while the app is open — do
-           not play it a second time from the service. */
-        if (AnaMuslimMainActivity.isSiteHandlingAdhan()) return;
+        /* The native service is the single adhan player, open or closed:
+           the website skips its own in-app timer when the native bridge is
+           present, so there is no double playback and no silent gap when
+           the WebView timer is throttled or the site failed to load. */
         Intent service = new Intent(context, AdhanService.class);
         service.putExtra(AdhanService.EXTRA_TITLE,
                 intent.getStringExtra(PrayerScheduler.EXTRA_TITLE));
         service.putExtra(AdhanService.EXTRA_URL,
                 intent.getStringExtra(PrayerScheduler.EXTRA_URL));
+        service.putExtra(AdhanService.EXTRA_PRAYER_KEY,
+                intent.getStringExtra(PrayerScheduler.EXTRA_PRAYER_KEY));
         if (Build.VERSION.SDK_INT >= 26) {
             context.startForegroundService(service);
         } else {
