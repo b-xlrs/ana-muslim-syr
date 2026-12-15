@@ -96,7 +96,7 @@ public final class PrayerScheduler {
             return new JSONObject("{\"lat\":33.5138,\"lng\":36.2765,"
                     + "\"method\":\"MuslimWorldLeague\",\"adhanSound\":true,"
                     + "\"adhanUrl\":\"https://cdn.aladhan.com/audio/adhans/a1.mp3\","
-                    + "\"fajrUrl\":\"https://cdn.aladhan.com/audio/adhans/fajr.mp3\","
+                    + "\"fajrUrl\":\"https://cdn.aladhan.com/audio/adhans/a9.mp3\","
                     + "\"lateOn\":true,\"lateMinutes\":15,\"countdownOn\":false}");
         } catch (Exception e) {
             return null;
