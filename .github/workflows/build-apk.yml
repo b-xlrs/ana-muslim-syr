@@ -74,9 +74,10 @@ jobs:
           cp android-patches/CountdownService.java android/app/src/main/java/com/syr/anamuslim/
           # Bundle the default adhan recordings inside the APK so playback
           # works fully offline, even if no download ever happened.
-          curl -fL --retry 3 -o android/app/src/main/res/raw/adhan.mp3 https://cdn.aladhan.com/audio/adhans/a1.mp3
-          curl -fL --retry 3 -o android/app/src/main/res/raw/adhan_fajr.mp3 https://cdn.aladhan.com/audio/adhans/fajr.mp3
+          curl -fL --retry 3 -A "Mozilla/5.0 (Linux; Android 14)" -e https://aladhan.com/download-adhans -o android/app/src/main/res/raw/adhan.mp3 https://cdn.aladhan.com/audio/adhans/a1.mp3
           test $(stat -c%s android/app/src/main/res/raw/adhan.mp3) -gt 50000
+          # Fajr recording is optional: fall back to the regular adhan.
+          curl -fL --retry 2 -A "Mozilla/5.0 (Linux; Android 14)" -e https://aladhan.com/download-adhans -o android/app/src/main/res/raw/adhan_fajr.mp3 https://cdn.aladhan.com/audio/adhans/a9.mp3 || cp android/app/src/main/res/raw/adhan.mp3 android/app/src/main/res/raw/adhan_fajr.mp3
           test $(stat -c%s android/app/src/main/res/raw/adhan_fajr.mp3) -gt 50000
 
       - name: Register MainActivity, receivers, service and permissions
