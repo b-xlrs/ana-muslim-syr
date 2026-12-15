@@ -57,7 +57,7 @@ jobs:
 
       - name: Copy web icon and native sources
         run: |
-          mkdir -p public android/app/src/main/res/drawable android/app/src/main/java/com/syr/anamuslim
+          mkdir -p public android/app/src/main/res/drawable android/app/src/main/res/raw android/app/src/main/java/com/syr/anamuslim
           cp resources/icon.png public/icon.png
           cp resources/icon.png android/app/src/main/res/drawable/icon.png
           cp resources/icon.png android/app/src/main/res/drawable/icon_round.png
@@ -72,6 +72,12 @@ jobs:
           cp android-patches/PrayerScheduler.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/PrayerAlarmReceiver.java android/app/src/main/java/com/syr/anamuslim/
           cp android-patches/CountdownService.java android/app/src/main/java/com/syr/anamuslim/
+          # Bundle the default adhan recordings inside the APK so playback
+          # works fully offline, even if no download ever happened.
+          curl -fL --retry 3 -o android/app/src/main/res/raw/adhan.mp3 https://cdn.aladhan.com/audio/adhans/a1.mp3
+          curl -fL --retry 3 -o android/app/src/main/res/raw/adhan_fajr.mp3 https://cdn.aladhan.com/audio/adhans/fajr.mp3
+          test $(stat -c%s android/app/src/main/res/raw/adhan.mp3) -gt 50000
+          test $(stat -c%s android/app/src/main/res/raw/adhan_fajr.mp3) -gt 50000
 
       - name: Register MainActivity, receivers, service and permissions
         run: |
@@ -94,6 +100,8 @@ jobs:
               'android.permission.ACCESS_FINE_LOCATION',
               'android.permission.ACCESS_COARSE_LOCATION',
               'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+              'android.permission.WAKE_LOCK',
+              'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
           ]:
               tag = f'<uses-permission android:name="{perm}" />'
               if perm not in s:
@@ -157,7 +165,7 @@ jobs:
           import os
           vc = os.environ.get('VERSION_CODE', '15')
           s = re.sub(r'versionCode\s+\d+', 'versionCode ' + vc, s, count=1)
-          s = re.sub(r'versionName\s+"[^"]*"', 'versionName "1.5.0"', s, count=1)
+          s = re.sub(r'versionName\s+"[^"]*"', 'versionName "1.6.0"', s, count=1)
           p.write_text(s)
           PY
 
@@ -216,8 +224,8 @@ jobs:
       - name: Publish signed APK and AAB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: anamuslim-v1.5.0-build-${{ github.run_number }}
-          name: أنا مسلم SYR v1.5.0 (build ${{ github.run_number }})
+          tag_name: anamuslim-v1.6.0-build-${{ github.run_number }}
+          name: أنا مسلم SYR v1.6.0 (build ${{ github.run_number }})
           body: "APK وAAB موقّعان تم بناؤهما تلقائياً من commit ${{ github.sha }}."
           files: |
             app/android/app/build/outputs/apk/release/app-release.apk
